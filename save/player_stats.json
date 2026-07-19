@@ -1,0 +1,23 @@
+{
+  "high_scores": {
+    "Classic": 645,
+    "Arcade": 0,
+    "Zen": 0,
+    "Time Attack": 0,
+    "Training": 0,
+    "Survival": 0
+  },
+  "total_score": 2170,
+  "games_played": 17,
+  "fruits_sliced": 115,
+  "fruits_missed": 82,
+  "bombs_hit": 6,
+  "best_combo": 3,
+  "critical_slices": 43,
+  "bonus_fruits": 12,
+  "screenshots": 0,
+  "achievements": [
+    "Bombproof",
+    "First Slice"
+  ]
+}
