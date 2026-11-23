@@ -45,9 +45,9 @@ GRAVITY: float = 600.0      # px / s²
 PARTICLE_DRAG: float = 0.96  # velocity multiplier per frame
 
 # Blade trail
-TRAIL_MAX_POINTS: int   = 14
-TRAIL_FADE_SECS: float  = 0.085  # seconds until a trail segment is fully transparent
-TRAIL_TIP_MAX_AGE: float = 0.045  # seconds the bright tip dot is visible
+TRAIL_MAX_POINTS: int   = 20
+TRAIL_FADE_SECS: float  = 0.18  # seconds until a trail segment is fully transparent
+TRAIL_TIP_MAX_AGE: float = 0.08  # seconds the bright tip dot is visible
 
 # Screen shake
 SHAKE_DEFAULT_INTENSITY: float = 8.0   # pixels
@@ -304,14 +304,15 @@ class BladeTrail:
 
     def add_point(self, x: float, y: float) -> None:
         """Append a new sample at *(x, y)* with the current timestamp."""
+        now = time.monotonic()
         if self._points:
-            last_x, last_y, _ = self._points[-1]
+            last_x, last_y, last_t = self._points[-1]
             distance = math.hypot(x - last_x, y - last_y)
             if distance < self._min_sample_distance:
                 return
-            if distance > self._max_segment_distance:
+            if (now - last_t) > 0.25 or distance > 550.0:
                 self._points.clear()
-        self._points.append((x, y, time.monotonic()))
+        self._points.append((x, y, now))
 
     def clear(self) -> None:
         """Remove all stored trail samples."""

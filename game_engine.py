@@ -21,7 +21,7 @@ from save_manager import SaveManager
 BOMB_CHANCE = 0.08
 MIN_SPAWN_INTERVAL = 0.48
 MAX_FRUITS_PER_WAVE = 5
-SLICE_SPEED_THRESHOLD = 85
+SLICE_SPEED_THRESHOLD = 50
 MISS_GRACE_SECONDS = 8.0
 
 
@@ -29,9 +29,11 @@ class FruitNinjaGame:
     """Main game application."""
 
     def __init__(self) -> None:
+        import os
+        os.environ["SDL_VIDEO_CENTERED"] = "1"
         pygame.init()
         pygame.display.set_caption("Fruit Ninja CV - Neon Hand Gesture Edition")
-        self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), pygame.DOUBLEBUF | pygame.HWSURFACE)
+        self.screen = pygame.display.set_mode((SCREEN_W, SCREEN_H), pygame.DOUBLEBUF)
         self.clock = pygame.time.Clock()
         self.background = CyberBackground(SCREEN_W, SCREEN_H)
         self.save = SaveManager()
@@ -84,6 +86,7 @@ class FruitNinjaGame:
         self._cam_ready = False
         self._cam_init_msg = "Starting camera..."
         self._auto_start_at: Optional[float] = None
+        self._prev_mouse_pos: tuple[int, int] | None = None
 
     def _load_fonts(self) -> None:
         def font(name: str, size: int, bold: bool = False) -> pygame.font.Font:
@@ -241,7 +244,7 @@ class FruitNinjaGame:
 
         rules = MODE_RULES[self.mode]
         points = 10
-        if speed > 1050:
+        if speed > 600:
             points += 10
             self.critical_slices += 1
             self.score_popups.add(ix, iy - 56, "CRITICAL", (100, 245, 255))
@@ -355,9 +358,24 @@ class FruitNinjaGame:
         state = self.hand_tracker.get_state()
         if state["pos"]:
             self.blade_trail.add_point(*state["pos"])
-            blade = self.hand_tracker.get_blade_segment()
-            if blade:
-                self._check_slices(blade[0], blade[1], *state["velocity"])
+            segments = self.hand_tracker.get_blade_segments()
+            if segments:
+                for b1, b2 in segments:
+                    self._check_slices(b1, b2, *state["velocity"])
+        else:
+            mouse_pos = pygame.mouse.get_pos()
+            mouse_pressed = pygame.mouse.get_pressed()[0]
+            if mouse_pressed:
+                self.blade_trail.add_point(*mouse_pos)
+                if self._prev_mouse_pos is not None:
+                    p1 = self._prev_mouse_pos
+                    p2 = mouse_pos
+                    vx = (p2[0] - p1[0]) / max(dt, 0.001)
+                    vy = (p2[1] - p1[1]) / max(dt, 0.001)
+                    self._check_slices(p1, p2, vx, vy)
+                self._prev_mouse_pos = mouse_pos
+            else:
+                self._prev_mouse_pos = None
 
     def render(self) -> None:
         ox, oy = self.screen_shake.offset
@@ -417,8 +435,15 @@ class FruitNinjaGame:
         self._blit_text(f"BEST {self.save.high_score(self.mode):,}", self.font_tiny, (255, 220, 110), (154, 78))
 
         state = self.hand_tracker.get_state()
-        status = "TRACKING" if state["detected"] else "NO HAND"
-        status_color = (80, 245, 145) if state["detected"] else (255, 90, 90)
+        if state["detected"]:
+            status = "TRACKING"
+            status_color = (80, 245, 145)
+        elif self._cam_ready:
+            status = "NO HAND (MOUSE OK)"
+            status_color = (255, 200, 90)
+        else:
+            status = "MOUSE MODE"
+            status_color = (120, 220, 255)
         self._blit_text(status, self.font_small, status_color, (SCREEN_W - 304, 28))
         self._blit_text(f"CV {state['fps']:03d} FPS  CONF {int(state['confidence'] * 100):02d}%", self.font_tiny, (175, 220, 240), (SCREEN_W - 304, 62))
         self._blit_text(f"GAME {int(self.clock.get_fps()):03d} FPS", self.font_tiny, (175, 220, 240), (SCREEN_W - 304, 86))
@@ -472,7 +497,7 @@ class FruitNinjaGame:
         details = f"High {self.save.high_score(self.mode):,}  Duration {int(rules.duration) if rules.duration else '∞'}  Bombs {'ON' if rules.bombs else 'OFF'}"
         self._blit_text(details, self.font_tiny, (226, 234, 244), (right.x + 32, right.y + 365))
 
-        prompt = self._cam_init_msg if not self._cam_ready else "Show hand, press Space, or press Enter to start"
+        prompt = self._cam_init_msg if not self._cam_ready else "Show hand, click, or press Space/Enter to start (Mouse drag also slices!)"
         self._blit_text(prompt, self.font_small, (210, 245, 255), (SCREEN_W // 2, 650), center=True)
         if self._cam_ready and self.hand_tracker.get_state()["detected"]:
             now = time.time()
@@ -563,16 +588,26 @@ class FruitNinjaGame:
         self.score_popups.add(SCREEN_W - 190, SCREEN_H - 80, "SCREENSHOT", (120, 240, 255))
 
     def handle_keydown(self, key: int) -> bool:
+        if self.state == GameState.SPLASH:
+            self.state = GameState.MENU
+            return True
+
         modes = list(GameMode)
         if key == pygame.K_ESCAPE:
             if self.state == GameState.PLAYING:
                 self.state = GameState.PAUSED
+                return True
             elif self.state == GameState.PAUSED:
                 self.state = GameState.MENU
+                return True
             elif self.state in (GameState.SETTINGS, GameState.LEADERBOARD, GameState.STATISTICS, GameState.CONTROLS, GameState.ABOUT):
                 self.state = GameState.MENU
-            else:
-                return False
+                return True
+            elif self.state == GameState.GAME_OVER:
+                self.state = GameState.MENU
+                return True
+            elif self.state == GameState.MENU:
+                return True
         elif key == pygame.K_F12:
             self._take_screenshot()
         elif key in (pygame.K_SPACE, pygame.K_RETURN):
@@ -612,6 +647,9 @@ class FruitNinjaGame:
     def run(self) -> None:
         print("[Game] Starting Fruit Ninja CV...")
         self.start_camera()
+        print(f"[Game] Status: {self._cam_init_msg}")
+        print("[Game] Controls: Swipe index finger in front of camera, or Click & Drag with mouse!")
+        print("[Game] Menu: Press Space / Enter or Click 'Play' to start.")
         running = True
         while running:
             dt = min(self.clock.tick(FPS_TARGET) / 1000.0, 0.05)
@@ -620,6 +658,21 @@ class FruitNinjaGame:
                     running = False
                 elif event.type == pygame.KEYDOWN:
                     running = self.handle_keydown(event.key)
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if self.state == GameState.SPLASH:
+                        self.state = GameState.MENU
+                    elif self.state == GameState.MENU:
+                        mx, my = event.pos
+                        left = pygame.Rect(84, 208, 380, 396)
+                        if left.collidepoint(mx, my):
+                            idx = (my - (left.y + 28)) // 51
+                            if 0 <= idx < len(MENU_ITEMS):
+                                self.menu_index = idx
+                                self._activate_menu_item()
+                    elif self.state == GameState.GAME_OVER:
+                        self.start_game()
+                    elif self.state in (GameState.SETTINGS, GameState.LEADERBOARD, GameState.STATISTICS, GameState.CONTROLS, GameState.ABOUT):
+                        self.state = GameState.MENU
             self.update(dt)
             self.render()
 

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fruit Ninja CV - Cyber Neon Web Edition</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <!-- Canvas Game View -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Heads-Up Display (HUD) -->
+  <div id="uiLayer">
+    <div class="hud-top">
+      <!-- Score & High Score -->
+      <div class="glass-panel score-panel">
+        <span class="hud-label">Score</span>
+        <span class="hud-value" id="scoreVal">0</span>
+      </div>
+
+      <!-- Center Combo & Lives -->
+      <div class="center-hud">
+        <div id="comboBadge" class="combo-badge hidden">COMBO x2</div>
+        <div class="glass-panel lives-container">
+          <span class="life-heart" id="heart1">♥</span>
+          <span class="life-heart" id="heart2">♥</span>
+          <span class="life-heart" id="heart3">♥</span>
+        </div>
+      </div>
+
+      <!-- Camera & Sound Status + Action Buttons -->
+      <div class="glass-panel camera-hud">
+        <div class="status-indicator">
+          <div class="status-dot" id="trackerStatusDot"></div>
+          <span id="trackerStatusText">CONNECTING CAMERA...</span>
+          <button id="muteBtn" style="background:none; border:none; cursor:pointer; font-size:1.1rem; margin-left:8px;" title="Toggle Mute">🔊</button>
+        </div>
+        <span class="stats-text" id="trackerFps">60 FPS</span>
+        <div class="hud-actions">
+          <button class="hud-btn" id="analyticsBtn" title="View slicing telemetry and heatmap (Hotkey: H)">📊 ANALYTICS</button>
+          <button class="hud-btn" id="camToggleBtn" title="Toggle Side Vision Dock">📷 HIDE CAM</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Side Camera Vision Dock (Real-time Vision Sensor & Skeleton Overlay) -->
+  <div id="sideCamDock">
+    <div class="dock-header">
+      <span>VISION SENSOR // DUAL HANDS</span>
+      <span style="font-size:0.6rem; opacity:0.8;">LIVE 60FPS</span>
+    </div>
+    <canvas id="cameraCanvas" width="250" height="188"></canvas>
+  </div>
+
+  <!-- Hidden Camera Source Video -->
+  <video id="webcamVideo" autoplay playsinline muted style="display:none;"></video>
+
+  <!-- Start Menu Modal -->
+  <div class="modal-overlay" id="startModal">
+    <div class="modal-card">
+      <div class="title-container">
+        <h1 class="game-title">FRUIT NINJA CV</h1>
+        <p class="game-subtitle">Dual-Hand Cyber Neon Edition</p>
+      </div>
+
+      <!-- Game Mode Selection -->
+      <div>
+        <p class="hud-label" style="margin-bottom:0.4rem;">Select Game Mode</p>
+        <div class="mode-selector">
+          <button class="mode-btn active" data-mode="CLASSIC">CLASSIC</button>
+          <button class="mode-btn" data-mode="ARCADE">ARCADE (60s)</button>
+          <button class="mode-btn" data-mode="ZEN">ZEN (NO BOMBS)</button>
+          <button class="mode-btn" data-mode="SURVIVAL">SURVIVAL (1 HP)</button>
+        </div>
+      </div>
+
+      <!-- Blade Customization (Presentation Feature) -->
+      <div>
+        <p class="hud-label" style="margin-bottom:0.4rem;">Equip Blade Skin</p>
+        <div class="skin-selector">
+          <button class="skin-btn active" data-skin="CYAN">CYBER CYAN</button>
+          <button class="skin-btn" data-skin="PINK">PLASMA PINK</button>
+          <button class="skin-btn" data-skin="GOLD">SOLAR GOLD</button>
+          <button class="skin-btn" data-skin="GREEN">MATRIX GREEN</button>
+          <button class="skin-btn" data-skin="RAINBOW">PRISM RAINBOW</button>
+        </div>
+      </div>
+
+      <p class="instructions-hint">
+        🖐️ <strong>Dual-Hand Vision:</strong> Raise one or both hands towards your webcam! Swipe index fingers to slice.<br>
+        📷 <strong>Side Vision Dock:</strong> Shows your real-time 3D hand skeleton tracker on the right.<br>
+        🖱️ <strong>Mouse/Touch:</strong> Click and drag to slash if you want to play without a camera.
+      </p>
+
+      <button class="neon-btn" id="startBtn">START GAME</button>
+    </div>
+  </div>
+
+  <!-- Game Over Modal -->
+  <div class="modal-overlay hidden" id="gameOverModal">
+    <div class="modal-card">
+      <h1 class="game-title" style="color:var(--neon-pink); text-shadow:0 0 20px var(--neon-pink);">GAME OVER</h1>
+
+      <div class="stats-grid">
+        <div class="stat-item">
+          <span class="hud-label">Final Score</span>
+          <span class="stat-val" id="finalScore">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="hud-label">Best Combo</span>
+          <span class="stat-val" id="finalBestCombo">x0</span>
+        </div>
+        <div class="stat-item" style="grid-column: span 2;">
+          <span class="hud-label">Personal High Score</span>
+          <span class="stat-val" id="finalHighScore" style="color:var(--neon-gold);">0</span>
+        </div>
+      </div>
+
+      <button class="neon-btn" id="retryBtn">PLAY AGAIN</button>
+    </div>
+  </div>
+
+  <!-- Analytics & Slicing Heatmap Modal (Academic / Presentation Feature) -->
+  <div class="modal-overlay hidden" id="analyticsModal">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="title-container">
+        <h1 class="game-title" style="font-size: 1.8rem;">TELEMETRY & HEATMAP</h1>
+        <p class="game-subtitle">Computer Vision Slicing Analytics</p>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-item">
+          <span class="hud-label">Accuracy Rate</span>
+          <span class="stat-val" id="statAccuracy">100%</span>
+        </div>
+        <div class="stat-item">
+          <span class="hud-label">Average Swipe Speed</span>
+          <span class="stat-val" id="statAvgSpeed">0 px/s</span>
+        </div>
+        <div class="stat-item">
+          <span class="hud-label">Total Sliced</span>
+          <span class="stat-val" id="statTotalSliced">0</span>
+        </div>
+        <div class="stat-item">
+          <span class="hud-label">Total Spawned</span>
+          <span class="stat-val" id="statTotalSpawned">0</span>
+        </div>
+      </div>
+
+      <div>
+        <p class="hud-label" style="margin-bottom:0.4rem;">Gesture Spatial Density (Heatmap)</p>
+        <canvas id="heatmapCanvas" width="380" height="190"></canvas>
+      </div>
+
+      <button class="neon-btn" id="closeAnalyticsBtn" style="font-size:1rem; padding:0.6rem 1.8rem;">CLOSE ANALYTICS</button>
+    </div>
+  </div>
+
+  <!-- Game Engine & Tracking Scripts -->
+  <script src="audio.js"></script>
+  <script src="tracker.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
